@@ -84,3 +84,9 @@ application is freely available on the Internet. All DMCA takedown requests shou
 where the content is hosted.
 
 </div>
+
+## Sotatsu
+
+Sotatsu is an unofficial fork of Kotatsu-Redo (GPL-3.0) that adds panel-by-panel reading.
+Panel detection and reading order come from [Marelle](https://github.com/druidikstorm/Marelle) (Apache 2.0).
+Panel model: [forkger/manga-panel-rfdetr](https://huggingface.co/forkger/manga-panel-rfdetr), see `app/src/main/assets/panels/NOTICE`.

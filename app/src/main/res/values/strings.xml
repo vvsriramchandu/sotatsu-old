@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <string name="app_name" translatable="false">Kotatsu-Redo</string>
+    <string name="app_name" translatable="false">Sotatsu</string>
     <string name="local_storage">Local storage</string>
     <string name="favourites">Favorites</string>
     <string name="history">History</string>
@@ -198,6 +198,8 @@
     <string name="state_ongoing">Ongoing</string>
     <string name="system_default">Default</string>
     <string name="exclude_nsfw_from_history">Exclude NSFW manga from history</string>
+    <string name="panel_by_panel">Panel-by-panel reading</string>
+    <string name="panel_by_panel_summary">Tap to zoom from panel to panel in paged modes</string>
     <string name="show_pages_numbers">Numbered pages</string>
     <string name="screenshots_policy">Screenshot policy</string>
     <string name="screenshots_allow">Allow</string>

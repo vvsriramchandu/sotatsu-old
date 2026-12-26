@@ -54,6 +54,13 @@
 			android:summary="@string/show_pages_numbers_summary"
 			android:title="@string/show_pages_numbers" />
 
+		<SwitchPreferenceCompat
+			android:defaultValue="false"
+			android:icon="@drawable/ic_book_page"
+			android:key="panel_by_panel"
+			android:summary="@string/panel_by_panel_summary"
+			android:title="@string/panel_by_panel" />
+
 	</PreferenceCategory>
 
 	<PreferenceCategory android:title="@string/webtoon">

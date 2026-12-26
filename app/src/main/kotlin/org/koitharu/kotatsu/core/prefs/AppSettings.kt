@@ -451,6 +451,9 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		get() = getLongCompat(KEY_ACTIVE_SOURCE_PRESET, 0L)
 		set(value) = prefs.edit { putLong(KEY_ACTIVE_SOURCE_PRESET, value) }
 
+	val isPanelByPanelEnabled: Boolean
+		get() = prefs.getBoolean(KEY_PANEL_BY_PANEL, false)
+
 	val isPagesNumbersEnabled: Boolean
 		get() = prefs.getBoolean(KEY_PAGES_NUMBERS, false)
 
@@ -1061,6 +1064,7 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_GRID_VIEW_CHAPTERS = "grid_view_chapters"
 		const val KEY_INCOGNITO_NSFW = "incognito_nsfw"
 		const val KEY_INCOGNITO_NSFW_DISABLED_MANGA = "incognito_nsfw_disabled_manga"
+		const val KEY_PANEL_BY_PANEL = "panel_by_panel"
 		const val KEY_PAGES_NUMBERS = "pages_numbers"
 		const val KEY_SCREENSHOTS_POLICY = "screenshots_policy"
 		const val KEY_PAGES_PRELOAD = "pages_preload"

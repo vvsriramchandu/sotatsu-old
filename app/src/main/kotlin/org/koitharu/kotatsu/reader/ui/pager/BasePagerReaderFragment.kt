@@ -158,6 +158,14 @@ abstract class BasePagerReaderFragment : BaseReaderFragment<FragmentReaderPagerB
 	)
 
 	override fun switchPageBy(delta: Int) {
+		if (!stepPanel(delta)) turnPageBy(delta)
+	}
+
+	protected fun stepPanel(delta: Int): Boolean =
+		(delta == 1 || delta == -1) &&
+			(viewBinding?.pager?.findCurrentViewHolder() as? PageHolder)?.stepPanel(delta > 0) == true
+
+	protected fun turnPageBy(delta: Int) {
 		with(requireViewBinding().pager) {
 			setCurrentItem(currentItem + delta, isAnimationEnabled())
 		}

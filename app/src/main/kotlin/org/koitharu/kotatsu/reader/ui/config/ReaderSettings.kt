@@ -34,6 +34,7 @@ data class ReaderSettings(
 	val isReaderOptimizationEnabled: Boolean,
 	val bitmapConfig: Bitmap.Config,
 	val isPagesNumbersEnabled: Boolean,
+	val isPanelByPanelEnabled: Boolean,
 	val isPagesCropEnabledStandard: Boolean,
 	val isPagesCropEnabledWebtoon: Boolean,
 ) {
@@ -49,6 +50,7 @@ data class ReaderSettings(
 			Bitmap.Config.RGB_565
 		},
 		isPagesNumbersEnabled = settings.isPagesNumbersEnabled,
+		isPanelByPanelEnabled = settings.isPanelByPanelEnabled,
 		isPagesCropEnabledStandard = settings.isPagesCropEnabled(ReaderMode.STANDARD),
 		isPagesCropEnabledWebtoon = settings.isPagesCropEnabled(ReaderMode.WEBTOON),
 	)
@@ -92,6 +94,7 @@ data class ReaderSettings(
 		private val settingsKeys = scatterSetOf(
 			AppSettings.KEY_ZOOM_MODE,
 			AppSettings.KEY_PAGES_NUMBERS,
+			AppSettings.KEY_PANEL_BY_PANEL,
 			AppSettings.KEY_READER_BACKGROUND,
 			AppSettings.KEY_32BIT_COLOR,
 			AppSettings.KEY_READER_OPTIMIZE,

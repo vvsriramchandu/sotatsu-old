@@ -30,7 +30,7 @@ class ReversedReaderFragment : BasePagerReaderFragment() {
 	}
 
 	override fun switchPageBy(delta: Int) {
-		super.switchPageBy(-delta)
+		if (!stepPanel(delta)) turnPageBy(-delta)
 	}
 
 	override fun switchPageTo(position: Int, smooth: Boolean) {

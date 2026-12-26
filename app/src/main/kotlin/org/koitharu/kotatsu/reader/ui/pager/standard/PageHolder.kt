@@ -7,7 +7,16 @@ import android.view.Gravity
 import android.view.RoundedCorner
 import android.view.View
 import android.view.WindowInsets
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
+import android.graphics.RectF
+import android.net.Uri
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import org.koitharu.kotatsu.reader.ui.pager.reversed.ReversedPageHolder
+import org.koitharu.kotatsu.reader.ui.panel.PanelDetector
 import android.widget.FrameLayout
 import androidx.annotation.RequiresApi
 import androidx.core.view.OnApplyWindowInsetsListener
@@ -47,6 +56,103 @@ open class PageHolder(
 
 	override val ssiv = binding.ssiv
 
+	private var panelJob: Job? = null
+	private var panelKey: Pair<Uri, android.graphics.Rect?>? = null
+	private var panels: List<RectF> = emptyList()
+	private var panelIndex = -1
+
+	/** Panel positions assume the whole page is fitted on screen. */
+	protected val zoomMode: ZoomMode
+		get() = if (settings.isPanelByPanelEnabled) ZoomMode.FIT_CENTER else settings.zoomMode
+
+	protected fun preparePanels() {
+		panelIndex = -1
+		val uri = viewModel.shownImage
+		if (!settings.isPanelByPanelEnabled || uri == null || viewModel.shownMask != null) {
+			clearPanels()
+			return
+		}
+		val region = viewModel.shownRegion
+		val key = uri to region
+		if (key == panelKey) return
+		clearPanels()
+		panelKey = key
+		val rtl = this is ReversedPageHolder
+		panelJob = lifecycleScope.launch {
+			try {
+				panels = PanelDetector.detect(context.applicationContext, uri, region, rtl)
+			} catch (e: CancellationException) {
+				throw e
+			} catch (e: Throwable) {
+				// Without panels the page simply turns as usual
+				e.printStackTrace()
+			}
+		}
+	}
+
+	private fun clearPanels() {
+		panelJob?.cancel()
+		panelKey = null
+		panels = emptyList()
+		panelIndex = -1
+	}
+
+	/** Moves to the next or previous panel. Returns false when the page should turn instead. */
+	fun stepPanel(forward: Boolean): Boolean {
+		if (!settings.isPanelByPanelEnabled || !ssiv.isReady || panels.isEmpty()) return false
+		val steps = splitWidePanels(panels, this is ReversedPageHolder)
+		val next = panelIndex + if (forward) 1 else -1
+		if (next < -1 || next > steps.lastIndex) return false
+		showPanel(steps.getOrNull(next))
+		panelIndex = next
+		return true
+	}
+
+	private fun splitWidePanels(list: List<RectF>, rtl: Boolean): List<RectF> = list.flatMap { panel ->
+		val width = panel.width() * ssiv.sWidth
+		val height = panel.height() * ssiv.sHeight
+		if (panel.width() >= 0.6f && width >= height * 1.5f && ssiv.height / height >= ssiv.width / width * 1.7f) {
+			val part = panel.width() / 1.7f
+			val left = RectF(panel.left, panel.top, panel.left + part, panel.bottom)
+			val right = RectF(panel.right - part, panel.top, panel.right, panel.bottom)
+			if (rtl) listOf(right, left) else listOf(left, right)
+		} else {
+			listOf(panel)
+		}
+	}
+
+	private fun showPanel(panel: RectF?) {
+		val scale: Float
+		val center: PointF
+		if (panel == null) {
+			scale = ssiv.minScale
+			center = PointF(ssiv.sWidth / 2f, ssiv.sHeight / 2f)
+		} else {
+			val fit = minOf(ssiv.width / (panel.width() * ssiv.sWidth), ssiv.height / (panel.height() * ssiv.sHeight))
+			scale = (fit * 0.95f).coerceIn(ssiv.minScale, maxOf(ssiv.minScale, ssiv.maxScale))
+			center = PointF(panel.centerX() * ssiv.sWidth, panel.centerY() * ssiv.sHeight)
+		}
+		ssiv.animateScaleAndCenter(scale, center)?.apply {
+			withDuration(350L)
+			withInterpolator(AccelerateDecelerateInterpolator())
+			start()
+		}
+	}
+
+	override fun onResume() {
+		super.onResume()
+		// A page come back to is shown whole again
+		if (panelIndex != -1 && ssiv.isReady) {
+			showPanel(null)
+			panelIndex = -1
+		}
+	}
+
+	override fun onRecycled() {
+		clearPanels()
+		super.onRecycled()
+	}
+
 	init {
 		ViewCompat.setOnApplyWindowInsetsListener(binding.root, this)
 	}
@@ -80,7 +186,7 @@ open class PageHolder(
 			binding.ssiv.height / binding.ssiv.sHeight.toFloat(),
 		)
 		binding.ssiv.colorFilter = settings.colorFilter?.toColorFilter()
-		when (settings.zoomMode) {
+		when (zoomMode) {
 			ZoomMode.FIT_CENTER -> {
 				binding.ssiv.minimumScaleType = SubsamplingScaleImageView.SCALE_TYPE_CENTER_INSIDE
 				binding.ssiv.resetScaleAndCenter()
@@ -112,6 +218,7 @@ open class PageHolder(
 				)
 			}
 		}
+		preparePanels()
 	}
 
 	override fun onZoomIn() {

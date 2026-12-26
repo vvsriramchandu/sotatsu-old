@@ -41,7 +41,7 @@ class ReversedPageHolder(
 				height / sHeight.toFloat(),
 			)
 			binding.ssiv.colorFilter = settings.colorFilter?.toColorFilter()
-			when (settings.zoomMode) {
+			when (zoomMode) {
 				ZoomMode.FIT_CENTER -> {
 					minimumScaleType = SubsamplingScaleImageView.SCALE_TYPE_CENTER_INSIDE
 					resetScaleAndCenter()
@@ -74,5 +74,6 @@ class ReversedPageHolder(
 				}
 			}
 		}
+		preparePanels()
 	}
 }
