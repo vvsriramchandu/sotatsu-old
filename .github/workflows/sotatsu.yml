@@ -1,0 +1,272 @@
+name: Make Sotatsu
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Get the panel files
+        run: |
+          curl -fL -o /tmp/panel.zip https://github.com/vvsriramchandu/raxw/releases/download/panel/mihon-panel-by-panel.zip
+          unzip -q /tmp/panel.zip -d /tmp/src
+      - name: Add panel reading
+        shell: python
+        run: |
+          import pathlib, re, shutil, os
+          SRC = os.environ.get('SRC', '/tmp/src/mihon-main')
+          S = 'app/src/main/kotlin/org/koitharu/kotatsu/'
+          P = S + 'reader/ui/pager/'
+
+          def sub(f, old, new, count=1):
+              p = pathlib.Path(f)
+              s = p.read_text()
+              assert s.count(old) == count, (f, old, s.count(old))
+              p.write_text(s.replace(old, new))
+
+          # Panel model, detector and reading order, taken from the Mihon version
+          os.makedirs('app/src/main/assets/panels', exist_ok=True)
+          for n in os.listdir(SRC + '/app/src/main/assets/panels'):
+              shutil.copy(SRC + '/app/src/main/assets/panels/' + n, 'app/src/main/assets/panels/' + n)
+          old = SRC + '/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/panel/'
+          new = S + 'reader/ui/panel/'
+          os.makedirs(new, exist_ok=True)
+          for n in ['PanelDetector.kt', 'PanelOrder.kt']:
+              t = pathlib.Path(old + n).read_text().replace('eu.kanade.tachiyomi.ui.reader.viewer.panel', 'org.koitharu.kotatsu.reader.ui.panel')
+              pathlib.Path(new + n).write_text(t)
+
+          D = new + 'PanelDetector.kt'
+          t = pathlib.Path(D).read_text()
+          a, b = t.index('    suspend fun detect('), t.index('        val spread =')
+          t = t[:a] + '''    suspend fun detect(context: Context, uri: Uri, region: Rect?, rtl: Boolean): List<RectF> = withContext(dispatcher) {
+                  val image = FastImageRegionDecoder.openStream(uri)?.use { it.readBytes() } ?: return@withContext emptyList()
+                  val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                  BitmapFactory.decodeByteArray(image, 0, image.size, bounds)
+                  var sample = 1
+                  while (bounds.outWidth > 0 && minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= SIZE) sample *= 2
+                  val options = BitmapFactory.Options().apply {
+                      inSampleSize = sample
+                      inPreferredConfig = Bitmap.Config.ARGB_8888
+                  }
+                  var bitmap = BitmapFactory.decodeByteArray(image, 0, image.size, options)
+                      ?: BitmapDecoderCompat.decode(image.inputStream(), null, preferredConfig = Bitmap.Config.ARGB_8888)
+                          .also { sample = 1 }
+                  // With cropped borders the view shows only a part of the image
+                  if (region != null) {
+                      val left = (region.left / sample).coerceIn(0, bitmap.width - 1)
+                      val top = (region.top / sample).coerceIn(0, bitmap.height - 1)
+                      bitmap = Bitmap.createBitmap(
+                          bitmap,
+                          left,
+                          top,
+                          (region.width() / sample).coerceIn(1, bitmap.width - left),
+                          (region.height() / sample).coerceIn(1, bitmap.height - top),
+                      )
+                  }
+                  val width = bitmap.width
+                  val height = bitmap.height
+
+          ''' + t[b:]
+          t = t.replace('import android.graphics.BitmapFactory\n', '''import android.graphics.BitmapFactory
+          import android.graphics.Rect
+          import android.net.Uri
+          import org.koitharu.kotatsu.core.image.BitmapDecoderCompat
+          import org.koitharu.kotatsu.reader.ui.FastImageRegionDecoder
+          ''')
+          pathlib.Path(D).write_text(t)
+
+          H = P + 'standard/PageHolder.kt'
+          sub(H, 'import android.view.animation.DecelerateInterpolator\n', '''import android.view.animation.AccelerateDecelerateInterpolator
+          import android.view.animation.DecelerateInterpolator
+          import android.graphics.RectF
+          import android.net.Uri
+          import androidx.lifecycle.lifecycleScope
+          import kotlinx.coroutines.CancellationException
+          import kotlinx.coroutines.Job
+          import kotlinx.coroutines.launch
+          import org.koitharu.kotatsu.reader.ui.pager.reversed.ReversedPageHolder
+          import org.koitharu.kotatsu.reader.ui.panel.PanelDetector
+          ''')
+          sub(H, '\toverride val ssiv = binding.ssiv\n', '''\toverride val ssiv = binding.ssiv
+
+          	private var panelJob: Job? = null
+          	private var panelKey: Pair<Uri, android.graphics.Rect?>? = null
+          	private var panels: List<RectF> = emptyList()
+          	private var panelIndex = -1
+
+          	/** Panel positions assume the whole page is fitted on screen. */
+          	protected val zoomMode: ZoomMode
+          		get() = if (settings.isPanelByPanelEnabled) ZoomMode.FIT_CENTER else settings.zoomMode
+
+          	protected fun preparePanels() {
+          		panelIndex = -1
+          		val uri = viewModel.shownImage
+          		if (!settings.isPanelByPanelEnabled || uri == null || viewModel.shownMask != null) {
+          			clearPanels()
+          			return
+          		}
+          		val region = viewModel.shownRegion
+          		val key = uri to region
+          		if (key == panelKey) return
+          		clearPanels()
+          		panelKey = key
+          		val rtl = this is ReversedPageHolder
+          		panelJob = lifecycleScope.launch {
+          			try {
+          				panels = PanelDetector.detect(context.applicationContext, uri, region, rtl)
+          			} catch (e: CancellationException) {
+          				throw e
+          			} catch (e: Throwable) {
+          				// Without panels the page simply turns as usual
+          				e.printStackTrace()
+          			}
+          		}
+          	}
+
+          	private fun clearPanels() {
+          		panelJob?.cancel()
+          		panelKey = null
+          		panels = emptyList()
+          		panelIndex = -1
+          	}
+
+          	/** Moves to the next or previous panel. Returns false when the page should turn instead. */
+          	fun stepPanel(forward: Boolean): Boolean {
+          		if (!settings.isPanelByPanelEnabled || !ssiv.isReady || panels.isEmpty()) return false
+          		val steps = splitWidePanels(panels, this is ReversedPageHolder)
+          		val next = panelIndex + if (forward) 1 else -1
+          		if (next < -1 || next > steps.lastIndex) return false
+          		showPanel(steps.getOrNull(next))
+          		panelIndex = next
+          		return true
+          	}
+
+          	private fun splitWidePanels(list: List<RectF>, rtl: Boolean): List<RectF> = list.flatMap { panel ->
+          		val width = panel.width() * ssiv.sWidth
+          		val height = panel.height() * ssiv.sHeight
+          		if (panel.width() >= 0.6f && width >= height * 1.5f && ssiv.height / height >= ssiv.width / width * 1.7f) {
+          			val part = panel.width() / 1.7f
+          			val left = RectF(panel.left, panel.top, panel.left + part, panel.bottom)
+          			val right = RectF(panel.right - part, panel.top, panel.right, panel.bottom)
+          			if (rtl) listOf(right, left) else listOf(left, right)
+          		} else {
+          			listOf(panel)
+          		}
+          	}
+
+          	private fun showPanel(panel: RectF?) {
+          		val scale: Float
+          		val center: PointF
+          		if (panel == null) {
+          			scale = ssiv.minScale
+          			center = PointF(ssiv.sWidth / 2f, ssiv.sHeight / 2f)
+          		} else {
+          			val fit = minOf(ssiv.width / (panel.width() * ssiv.sWidth), ssiv.height / (panel.height() * ssiv.sHeight))
+          			scale = (fit * 0.95f).coerceIn(ssiv.minScale, maxOf(ssiv.minScale, ssiv.maxScale))
+          			center = PointF(panel.centerX() * ssiv.sWidth, panel.centerY() * ssiv.sHeight)
+          		}
+          		ssiv.animateScaleAndCenter(scale, center)?.apply {
+          			withDuration(350L)
+          			withInterpolator(AccelerateDecelerateInterpolator())
+          			start()
+          		}
+          	}
+
+          	override fun onResume() {
+          		super.onResume()
+          		// A page come back to is shown whole again
+          		if (panelIndex != -1 && ssiv.isReady) {
+          			showPanel(null)
+          			panelIndex = -1
+          		}
+          	}
+
+          	override fun onRecycled() {
+          		clearPanels()
+          		super.onRecycled()
+          	}
+          ''')
+          sub(H, 'when (settings.zoomMode) {', 'when (zoomMode) {')
+          sub(H, '\t}\n\n\toverride fun onZoomIn() {', '\t\tpreparePanels()\n\t}\n\n\toverride fun onZoomIn() {')
+
+          R = P + 'reversed/ReversedPageHolder.kt'
+          sub(R, 'when (settings.zoomMode) {', 'when (zoomMode) {')
+          t = pathlib.Path(R).read_text()
+          a = t.index('override fun onReady()')
+          i, depth = t.index('{', a), 0
+          while True:
+              depth += {'{': 1, '}': -1}.get(t[i], 0)
+              if depth == 0:
+                  break
+              i += 1
+          t = t[:i].rstrip() + '\n\t\tpreparePanels()\n\t' + t[i:]
+          pathlib.Path(R).write_text(t)
+
+          B = P + 'BasePagerReaderFragment.kt'
+          sub(B, '''	override fun switchPageBy(delta: Int) {
+          		with''', '''	override fun switchPageBy(delta: Int) {
+          		if (!stepPanel(delta)) turnPageBy(delta)
+          	}
+
+          	protected fun stepPanel(delta: Int): Boolean =
+          		(delta == 1 || delta == -1) &&
+          			(viewBinding?.pager?.findCurrentViewHolder() as? PageHolder)?.stepPanel(delta > 0) == true
+
+          	protected fun turnPageBy(delta: Int) {
+          		with''')
+          sub(P + 'reversed/ReversedReaderFragment.kt', 'super.switchPageBy(-delta)', 'if (!stepPanel(delta)) turnPageBy(-delta)')
+
+          C = S + 'reader/ui/config/ReaderSettings.kt'
+          sub(C, '\tval isPagesNumbersEnabled: Boolean,\n', '\tval isPagesNumbersEnabled: Boolean,\n\tval isPanelByPanelEnabled: Boolean,\n')
+          sub(C, '\t\tisPagesNumbersEnabled = settings.isPagesNumbersEnabled,\n', '\t\tisPagesNumbersEnabled = settings.isPagesNumbersEnabled,\n\t\tisPanelByPanelEnabled = settings.isPanelByPanelEnabled,\n')
+          sub(C, '\t\t\tAppSettings.KEY_PAGES_NUMBERS,\n', '\t\t\tAppSettings.KEY_PAGES_NUMBERS,\n\t\t\tAppSettings.KEY_PANEL_BY_PANEL,\n')
+          A = S + 'core/prefs/AppSettings.kt'
+          sub(A, '\tval isPagesNumbersEnabled: Boolean\n', '\tval isPanelByPanelEnabled: Boolean\n\t\tget() = prefs.getBoolean(KEY_PANEL_BY_PANEL, false)\n\n\tval isPagesNumbersEnabled: Boolean\n')
+          sub(A, '\t\tconst val KEY_PAGES_NUMBERS', '\t\tconst val KEY_PANEL_BY_PANEL = "panel_by_panel"\n\t\tconst val KEY_PAGES_NUMBERS')
+          sub('app/src/main/res/xml/pref_reader.xml', 'android:title="@string/show_pages_numbers" />\n', '''android:title="@string/show_pages_numbers" />
+
+          		<SwitchPreferenceCompat
+          			android:defaultValue="false"
+          			android:icon="@drawable/ic_book_page"
+          			android:key="panel_by_panel"
+          			android:summary="@string/panel_by_panel_summary"
+          			android:title="@string/panel_by_panel" />
+          ''')
+          sub('app/src/main/res/values/strings.xml', '    <string name="show_pages_numbers">', '    <string name="panel_by_panel">Panel-by-panel reading</string>\n    <string name="panel_by_panel_summary">Tap to zoom from panel to panel in paged modes</string>\n    <string name="show_pages_numbers">')
+
+          # Sotatsu: its own name, id and update source
+          for v in ['main', 'debug', 'nightly']:
+              f = pathlib.Path(f'app/src/{v}/res/values/strings.xml')
+              f.write_text(re.sub(r'(name="app_name"[^>]*>)[^<]*', r'\1Sotatsu', f.read_text()))
+          sub('app/build.gradle', "applicationId 'io.github.kotatsuredo.kotatsu'", "applicationId 'io.github.vvsriramchandu.sotatsu'")
+          sub('app/build.gradle', 'minifyEnabled true\n', 'minifyEnabled true\n\t\t\tsigningConfig = signingConfigs.debug\n')
+          sub('app/src/main/res/values/constants.xml', '>Kotatsu-Redo/Kotatsu-Redo</string>', '>vvsriramchandu/sotatsu</string>')
+          with open('.gitattributes', 'a') as f:
+              f.write('*.onnx binary\n')
+          with open('README.md', 'a') as f:
+              f.write('''
+          ## Sotatsu
+
+          Sotatsu is an unofficial fork of Kotatsu-Redo (GPL-3.0) that adds panel-by-panel reading.
+          Panel detection and reading order come from [Marelle](https://github.com/druidikstorm/Marelle) (Apache 2.0).
+          Panel model: [forkger/manga-panel-rfdetr](https://huggingface.co/forkger/manga-panel-rfdetr), see `app/src/main/assets/panels/NOTICE`.
+          ''')
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          java-version: 21
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - run: chmod +x gradlew && ./gradlew assembleRelease
+      - name: Save the code and publish the app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A -- app/src app/build.gradle README.md .gitattributes
+          git commit -m "Sotatsu: add panel-by-panel reading"
+          git push
+          cp app/build/outputs/apk/release/*.apk sotatsu.apk
+          gh release create "v$(date +%Y%m%d-%H%M)" sotatsu.apk --title Sotatsu --notes "Panel-by-panel reading" --target "$(git rev-parse HEAD)"
